@@ -1,0 +1,89 @@
+---
+- name: Red Team Attacker Environment Setup
+  hosts: localhost
+  become: yes
+
+  vars:
+    payload_dir: /var/www/html
+    gophish_dir: /opt/gophish
+
+  tasks:
+    - name: Install Required Packages
+      apt:
+        name:
+          - docker.io
+          - docker-compose
+          - python3-pip
+          - git
+          - unzip
+          - screen
+        update_cache: yes
+        state: present
+
+    - name: Enable Docker service
+      systemd:
+        name: docker
+        enabled: yes
+        state: started
+
+    - name: Pull Covenant Docker image
+      docker_image:
+        name: cobbr/covenant
+        source: pull
+
+    - name: Run Covenant Container
+      docker_container:
+        name: covenant
+        image: cobbr/covenant
+        state: started
+        restart_policy: always
+        published_ports:
+          - "7443:7443"
+
+    - name: Create payload hosting directory
+      file:
+        path: "{{ payload_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Start Python HTTP Server on Port 80
+      shell: "nohup python3 -m http.server 80 > /dev/null 2>&1 &"
+      args:
+        chdir: "{{ payload_dir }}"
+
+    - name: Clone Gophish repository
+      git:
+        repo: https://github.com/gophish/gophish.git
+        dest: "{{ gophish_dir }}"
+        version: master
+
+    - name: Make Gophish binary executable
+      file:
+        path: "{{ gophish_dir }}/gophish"
+        mode: '0755'
+        state: file
+
+    - name: Run Gophish binary
+      shell: "nohup ./gophish > gophish.log 2>&1 &"
+      args:
+        chdir: "{{ gophish_dir }}"
+
+    - name: Clone Impacket Repository (for NTLM relay if needed)
+      git:
+        repo: https://github.com/SecureAuthCorp/impacket.git
+        dest: /opt/impacket
+        version: master
+
+    - name: Install Impacket Requirements
+      pip:
+        requirements: /opt/impacket/requirements.txt
+
+    - name: Install Impacket
+      shell: "python3 setup.py install"
+      args:
+        chdir: /opt/impacket
+
+    - name: Display Completion Message
+      debug:
+        msg: "Red Team attacker environment is set up. Covenant running on port 7443, HTTP server on port 80, Gophish active."
+
